@@ -189,14 +189,14 @@ namespace mars
 
                 auto ambientLight = vsg::AmbientLight::create();
                 ambientLight->name = "ambient";
-                ambientLight->color.set(0.5f, 0.5f, 0.5f);
-                ambientLight->intensity = 0.02f;
+                ambientLight->color.set(1.0f, 1.0f, 1.0f);
+                ambientLight->intensity = 0.08f;
                 rootNode->addChild(ambientLight);
 
                 auto directionalLight = vsg::DirectionalLight::create();
                 directionalLight->name = "directional";
                 directionalLight->color.set(1.0f, 1.0f, 1.0f);
-                directionalLight->intensity = 0.7f;
+                directionalLight->intensity = 0.9f;
                 directionalLight->direction.set(-1.0f, -1.0f, -5.0f);
                 rootNode->addChild(directionalLight);
 
