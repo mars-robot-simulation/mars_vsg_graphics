@@ -354,7 +354,7 @@ namespace mars
         void Manipulator::setScale(const utils::Vector &s)
         {
             scale = s;
-            if(active) scale *= 3.0;
+            //if(active) scale *= 3.0;
             scaleTransform->matrix = vsg::scale(vsg::dvec3(scale.x(), scale.y(), scale.z()));
         }
 
@@ -369,7 +369,7 @@ namespace mars
                 active = false;
                 mode = move = 0;
                 direct = false;
-                scale /= 3.0;
+                //scale /= 3.0;
                 setScale(scale);
             }
             setColors();
