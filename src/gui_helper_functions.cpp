@@ -152,6 +152,18 @@ namespace mars
             return graphShaderFiles[fileName];
         }
 
+        void GuiHelper::preloadMesh(const std::string &filename)
+        {
+            readNodeFromFile(filename);
+        }
+
+        void GuiHelper::unloadMesh(const std::string &filename)
+        {
+            vsg::ref_ptr<vsg::Node> node;
+            auto it = nodeFiles.find(filename);
+            nodeFiles.erase(it);
+        }
+
         vsg::ref_ptr<vsg::Node> GuiHelper::readNodeFromFile(std::string fileName)
         {
             vsg::ref_ptr<vsg::Node> node;
@@ -198,7 +210,7 @@ namespace mars
                 return nullptr;
             }
             vsg::ref_ptr<vsg::Image> image = vsg::Image::create(imageData);
-            LOG_ERROR("load image %s with format %d\n", filename.c_str(), imageData->properties.format);            
+            LOG_ERROR("load image %s with format %d\n", filename.c_str(), imageData->properties.format);
             imageFiles[filename] = imageData;
             return imageData;
         }

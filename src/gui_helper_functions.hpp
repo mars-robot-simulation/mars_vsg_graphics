@@ -94,9 +94,11 @@ namespace mars
                                                                    double pivotY,
                                                                    double pivotZ);
 
-            virtual std::vector<double> getMeshSize(const std::string &filename);
-            virtual void getPhysicsFromMesh(mars::interfaces::NodeData *node);
-            virtual void readPixelData(mars::interfaces::terrainStruct *terrain);
+            virtual std::vector<double> getMeshSize(const std::string &filename) override;
+            virtual void getPhysicsFromMesh(mars::interfaces::NodeData *node) override;
+            virtual void readPixelData(mars::interfaces::terrainStruct *terrain) override;
+            virtual void preloadMesh(const std::string &filename) override;
+            virtual void unloadMesh(const std::string &filename) override;
 
             static GraphShader& readGraphShaderFromFile(std::string fileName);
             static vsg::ref_ptr<vsg::Node> readNodeFromFile(std::string fileName);
