@@ -346,7 +346,7 @@ namespace mars
                         }
                     } else
                     {
-                        //LOG_ERROR("DrawObject %s: have no drawObejct.", drawObject->name.c_str());
+                        LOG_ERROR("DrawObject %s: have no drawObejct.\nspec:\n%s\n", drawObject->name.c_str(), spec.toYamlString().c_str());
                     }
                 }
 
@@ -357,11 +357,84 @@ namespace mars
                 }
 
                 //vsg::visit<SetGlobalPipelineStates>(rootNode);
-                dirty_ = true;
+                dirty_ = true; // instead of dirty we try to compile the node above
                 return nextDrawID-1;
             } catch(std::exception &e)
             {
                 fprintf(stderr, "While adding DrawObject: %s: %s", snode.name.c_str(), e.what());
+            }
+            return 0;
+        }
+
+        unsigned long GraphicsManager::addBackgroundObject(configmaps::ConfigMap &map,
+                                                            bool activated)
+        {
+            // todo: handle backgroundObjects everywhere similar to drawObjects
+            // thing about more generic layered concept
+            std::string name = map["name"];
+            {
+                for(auto it: backgroundObjects)
+                {
+                    if(it.second->name == name)
+                    {
+                        return it.first;
+                    }
+                }
+            }
+
+            try {
+                DrawObject *drawObject = new DrawObject();
+                drawObject->createObject(map);
+                drawObject->name = name;
+                drawObject->id = nextDrawID;
+                backgroundObjects[nextDrawID++] = drawObject;
+
+                for(auto &it: windows)
+                {
+                    int windowMask = (1 << (it.first-1));
+                    //LOG_ERROR("windowMask: %d, drawObjectMask: %d (set: %d)", windowMask, drawObject->mask, drawObject->maskSet);
+                    if(drawObject->drawObject)
+                    {
+                        // compile new drawobject
+                        if(!compileTraversal) compileTraversal = vsg::CompileTraversal::create(*viewer);
+                        compileTraversal->compile(drawObject->materialStateGroup);
+                        
+                        if(!drawObject->maskSet || (drawObject->maskSet && drawObject->mask & windowMask))
+                        {
+                            drawObject->parents.push_back(it.second->backgroundGroup);
+                            it.second->backgroundGroup->addChild(drawObject->materialStateGroup);
+                            //LOG_ERROR("BackgroundObject %s: add to window with id: %d.", drawObject->name.c_str(), it.first);
+                            if(!drawObject->materialStateGroup)
+                            {
+                                LOG_ERROR("DrawObject %s: have no materialStateGroup.", drawObject->name.c_str());
+                            }
+                            if(drawObject->materialStateGroup->captureCommands.size() > 0 && !drawObject->appliedCaptureCommands)
+                            {
+                                for(auto &it2: drawObject->materialStateGroup->captureCommands)
+                                {
+                                    it.second->commandGraph->addChild(it2);
+                                }
+                                drawObject->appliedCaptureCommands = true;
+                            }
+                        }
+                    } else
+                    {
+                        LOG_ERROR("DrawObject %s: have no drawObejct.", drawObject->name.c_str());
+                    }
+                }
+
+                // todo: handle management of node / window mask
+                if(!activated)
+                {
+                    drawObject->setVisible(false);
+                }
+
+                //vsg::visit<SetGlobalPipelineStates>(rootNode);
+                //dirty_ = true; // done by compile traversal above
+                return nextDrawID-1;
+            } catch(std::exception &e)
+            {
+                fprintf(stderr, "While adding Background DrawObject: %s: %s", name.c_str(), e.what());
             }
             return 0;
         }
@@ -379,7 +452,54 @@ namespace mars
             return 0;
         }
 
-        void GraphicsManager::removeDrawObject(unsigned long id) {(void)id;}
+        void GraphicsManager::removeDrawObject(unsigned long id)
+        {
+            auto drawObjectIter = drawObjects.find(id);
+            if(drawObjectIter != drawObjects.end())
+            {
+                auto &drawObject = drawObjectIter->second;
+                LOG_ERROR("remove DrawObject %s", drawObject->name.c_str());
+                if(drawObject->drawObject && drawObject->visible)
+                {
+                    for(auto &parent: drawObject->parents)
+                    {
+                        auto it = std::find(parent->children.begin(),
+                                            parent->children.end(),
+                                            drawObject->materialStateGroup);
+                        if(it!=parent->children.end())
+                            parent->children.erase(it);
+                    }
+                }
+                delete drawObject;
+                drawObjects.erase(drawObjectIter);
+            }
+        }
+
+        void GraphicsManager::removeBackgroundObject(unsigned long id)
+        {
+            auto drawObjectIter = backgroundObjects.find(id);
+            if(drawObjectIter != backgroundObjects.end())
+            {
+                auto &drawObject = drawObjectIter->second;
+                LOG_ERROR("remove backgroundObject %s", drawObject->name.c_str());
+                if(drawObject->drawObject && drawObject->visible)
+                {
+                    for(auto &parent: drawObject->parents)
+                    {
+                        auto it = std::find(parent->children.begin(),
+                                            parent->children.end(),
+                                            drawObject->materialStateGroup);
+                        if(it!=parent->children.end()) // for some reason the matrialStateGroup is sometimes not in the childrens list
+                        {
+                            parent->children.erase(it);
+                        }
+                    }
+                }
+                delete drawObject;
+                backgroundObjects.erase(drawObjectIter);
+            }
+        }
+
         void GraphicsManager::setDrawObjectPos(unsigned long id,
                                       const mars::utils::Vector &pos)
         {
@@ -621,6 +741,29 @@ namespace mars
             // setup content
             int windowMask = (1 << (nextWindowID-1));
             for(auto &it: drawObjects)
+            {
+                auto &drawObject = it.second;
+                if(drawObject->drawObject)
+                {
+                    if(!drawObject->maskSet || (drawObject->maskSet && drawObject->mask & windowMask))
+                    {
+                        drawObject->parents.push_back(window->contentGroup);
+                        if(drawObject->visible)
+                        {
+                            window->contentGroup->addChild(drawObject->materialStateGroup);
+                        }
+                        if(drawObject->materialStateGroup->captureCommands.size() > 0 && !drawObject->appliedCaptureCommands)
+                        {
+                            for(auto &it2: drawObject->materialStateGroup->captureCommands)
+                            {
+                                window->commandGraph->addChild(it2);
+                            }
+                            drawObject->appliedCaptureCommands = true;
+                        }
+                    }
+                }
+            }
+            for(auto &it: backgroundObjects)
             {
                 auto &drawObject = it.second;
                 if(drawObject->drawObject)

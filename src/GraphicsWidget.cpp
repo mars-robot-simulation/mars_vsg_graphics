@@ -291,6 +291,9 @@ namespace mars
                 renderGraph->addChild(view);
                 contentGroup = vsg::Group::create();
                 contentGroup->addChild(gm->rootNode);
+                backgroundGroup = vsg::Group::create();
+                backgroundGroup->addChild(gm->rootNode);
+
                 view->addChild(contentGroup);
 
                 commandGraph = vsg::CommandGraph::create(*(shared->window));
@@ -319,6 +322,8 @@ namespace mars
 
                 contentGroup = vsg::Group::create();
                 contentGroup->addChild(gm->rootNode);
+                backgroundGroup = vsg::Group::create();
+                backgroundGroup->addChild(gm->rootNode);
 
 #ifdef XRTEST
                 if(gm->xr)
@@ -417,12 +422,81 @@ namespace mars
                 view->viewDependentState = ViewDependentState::create(view);
                 view->addChild(contentGroup);
 
+                auto windowRenderPass = window->windowAdapter->getOrCreateRenderPass();
+                if (!windowRenderPass)
+                {
+                    throw std::runtime_error("windowRenderPass is nullptr");
+                }
+                auto attachments = windowRenderPass->attachments;
+                auto subpasses   = windowRenderPass->subpasses;
+                auto dependencies = windowRenderPass->dependencies;
+                uint32_t colorIndex = subpasses[0].colorAttachments[0].attachment;
+                uint32_t depthIndex = subpasses[0].depthStencilAttachments[0].attachment;
+                attachments[colorIndex].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+                attachments[colorIndex].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+                attachments[depthIndex].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+
+                auto mainAttachments = windowRenderPass->attachments;
+                mainAttachments[colorIndex].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+                //mainAttachments[colorIndex].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+                mainAttachments[colorIndex].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+                mainAttachments[depthIndex].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+                auto device = window->windowAdapter->getDevice();
+
+                // Background: beginnt mit undefiniertem Inhalt
+                attachments[colorIndex].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                // Background: Ergebnis für den nächsten Pass erhalten
+                attachments[colorIndex].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+                // Main: vorhandene Farbe weiterverwenden
+                mainAttachments[colorIndex].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                // Main: anschließend auf dem Bildschirm darstellen
+                mainAttachments[colorIndex].finalLayout = windowRenderPass->attachments[colorIndex].finalLayout;
+
+                vsg::SubpassDependency dependency{};
+
+                dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+                dependency.dstSubpass = 0;
+                dependency.srcStageMask = (VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                           VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                                           VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
+                dependency.dstStageMask = dependency.srcStageMask;
+                dependency.srcAccessMask = (VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+                dependency.dstAccessMask =(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                                           VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                           VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+
+                dependencies.push_back(dependency);
+
+                auto backgroundRenderPass = vsg::RenderPass::create(device, attachments,
+                                                                     subpasses, dependencies);
+
+                auto mainRenderPass = vsg::RenderPass::create(device, mainAttachments,
+                                                              subpasses, dependencies);
+
                 // set up the render graph
                 renderGraph = vsg::RenderGraph::create(*window, view);
+                renderGraph->renderPass = mainRenderPass;
                 renderGraph->contents = VK_SUBPASS_CONTENTS_INLINE;
 
                 renderGraph->setClearValues(vsg::sRGB_to_linear(clearColor_));
-                commandGraph = vsg::CommandGraph::create(*window, renderGraph);
+
+                auto bview = vsg::View::create(graphicsCamera->backgroundCam);
+                // try to override view dependent state implementation
+                bview->viewDependentState = ViewDependentState::create(bview);
+                bview->addChild(backgroundGroup);
+                //bview->addChild(contentGroup);
+
+                brenderGraph = vsg::RenderGraph::create(*window, bview);
+                brenderGraph->renderPass = backgroundRenderPass;
+                brenderGraph->contents = VK_SUBPASS_CONTENTS_INLINE;
+
+                brenderGraph->setClearValues(vsg::sRGB_to_linear(clearColor_));
+
+                commandGraph = vsg::CommandGraph::create(*window);
+                commandGraph->addChild(brenderGraph);
+                commandGraph->addChild(renderGraph);
                 //auto commandGraph = vsg::createCommandGraphForView(*window, camera, gm->rootNode);
 
                 //viewer->addRecordAndSubmitTaskAndPresentation({commandGraph});

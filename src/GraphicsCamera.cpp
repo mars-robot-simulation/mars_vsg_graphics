@@ -11,8 +11,10 @@ namespace mars
             VkExtent2D targetExtent{(unsigned int)width, (unsigned int)height};
             double radius = 1.0;
             lookAt = vsg::LookAt::create(vsg::dvec3(radius * 2.0, 0.0, 0.0), vsg::dvec3(0.0, 0.0, 0.0), vsg::dvec3(0.0, 0.0, 1.0));
-            perspective = vsg::Perspective::create(30.0, static_cast<double>(width) / static_cast<double>(height), 0.001 * radius, radius * 100.5);
+            perspective = vsg::Perspective::create(30.0, static_cast<double>(width) / static_cast<double>(height), 0.001 * radius, radius * 1000.5);
+            backgroundPer = vsg::Perspective::create(30.0, static_cast<double>(width) / static_cast<double>(height), 10.0 * radius, radius * 100000.5);
             camera = vsg::Camera::create(perspective, lookAt, vsg::ViewportState::create(targetExtent));
+            backgroundCam = vsg::Camera::create(backgroundPer, lookAt, vsg::ViewportState::create(targetExtent));
         }
 
         GraphicsCamera::~GraphicsCamera(void)

@@ -69,8 +69,11 @@ namespace mars
             virtual void removeGraphicsUpdateInterface(interfaces::GraphicsUpdateInterface *g) override;
             virtual unsigned long addDrawObject(const interfaces::NodeData &snode,
                                                 bool activated = true) override;
+            virtual unsigned long addBackgroundObject(configmaps::ConfigMap &map,
+                                                      bool activated) override;
             virtual unsigned long getDrawID(const std::string &name) const override;
             virtual void removeDrawObject(unsigned long id) override;
+            virtual void removeBackgroundObject(unsigned long id) override;
             virtual void setDrawObjectPos(unsigned long id,
                                           const mars::utils::Vector &pos) override;
             virtual void setDrawObjectRot(unsigned long id,
@@ -310,6 +313,7 @@ namespace mars
             vsg::ref_ptr<vsgQt::Viewer> viewer;
             vsg::ref_ptr<vsg::Group> rootNode;
             vsg::ref_ptr<vsg::Group> contentGroup;
+            vsg::ref_ptr<vsg::CompileTraversal> compileTraversal;
 
         private:
             interfaces::GraphicData graphicOptions;
@@ -320,7 +324,7 @@ namespace mars
             vsg::ref_ptr<vsg::stringValue> fpsText;
             vsg::ref_ptr<vsg::StandardLayout> fpsLayout;
             unsigned long long nextDrawID, nextWindowID;
-            std::map<unsigned long long, DrawObject*> drawObjects;
+            std::map<unsigned long long, DrawObject*> drawObjects, backgroundObjects;
             std::map<unsigned long long, GraphicsWidget*> windows;
             std::vector<ExternNode> externNodes;
             GuiHelper *guiHelper;

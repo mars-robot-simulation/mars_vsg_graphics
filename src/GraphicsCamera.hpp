@@ -110,8 +110,8 @@ namespace mars
             void setNoZCompute(bool v);
 
             vsg::ref_ptr<vsg::LookAt> lookAt;
-            vsg::ref_ptr<vsg::Perspective> perspective;
-            vsg::ref_ptr<vsg::Camera> camera;
+            vsg::ref_ptr<vsg::Perspective> perspective, backgroundPer;
+            vsg::ref_ptr<vsg::Camera> camera, backgroundCam;
 
             
         private:

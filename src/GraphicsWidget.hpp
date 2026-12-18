@@ -190,9 +190,10 @@ namespace mars
             vsg::ref_ptr<vsg::CommandGraph> commandGraph;
             vsg::ref_ptr<vsg::ImageInfo> colorImageInfo, depthImageInfo;
             vsg::ref_ptr<vsg::Image> colorImage, depthImage, captureImage, captureDepthImage;
-            vsg::ref_ptr<vsg::RenderGraph> renderGraph;
+            vsg::ref_ptr<vsg::RenderGraph> renderGraph, brenderGraph;
             vsg::ref_ptr<vsg::Group> overlayGroup;
             vsg::ref_ptr<vsg::Group> contentGroup;
+            vsg::ref_ptr<vsg::Group> backgroundGroup;
             std::vector<vsg::ref_ptr<vsg::LineSegmentIntersector::Intersection>> intersections;
             vsg::dvec3 mouseRayStart, mouseRayEnd;
             GraphicsCamera *graphicsCamera;
