@@ -43,7 +43,7 @@ find_package(vsg 1.1.11)
 vsg_setup_dir_vars()
 vsg_setup_build_vars()
 
-OPTION(XRTEST "Compile with XR Test Support" true)
+OPTION(XRTEST "Compile with XR Test Support" false)
 if(XRTEST)
     ADD_DEFINITIONS(-DXRTEST)
     set(XR_DEPENDENCIES vsgvr)
