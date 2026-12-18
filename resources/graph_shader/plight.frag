@@ -234,6 +234,7 @@ void pixellight_frag(vec4 base, vec3 n, float shadow, out vec4 outcol) {
   //mat4 view = inverse(wt.viewInverse);
   // todo: handle vertexColor?
   baseColor = pbr.baseColorFactor;
+  vec3 specularColor = pbr.specularFactor.rgb;
   //base = pbr.diffuseFactor;
 
   perceptualRoughness = pbr.roughnessFactor;
@@ -243,7 +244,7 @@ void pixellight_frag(vec4 base, vec3 n, float shadow, out vec4 outcol) {
 
   float alphaRoughness = perceptualRoughness * perceptualRoughness;
 
-  vec3 specularColor = mix(f0, baseColor.rgb, metallic);
+  specularColor = mix(f0, specularColor.rgb, metallic);
 
   // Compute reflectance.
   float reflectance = max(max(specularColor.r, specularColor.g), specularColor.b);
