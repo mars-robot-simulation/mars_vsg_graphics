@@ -14,7 +14,7 @@ namespace mars
         MARSStateGroup::MARSStateGroup(configmaps::ConfigMap materialSpec) :
             Inherit()
         {
-
+            //fprintf(stderr, "materialSpec:\n%s\n", materialSpec.toYamlString().c_str());
             name = "";
             std::string loadPath = ".";
             if(materialSpec.hasKey("loadPath"))
@@ -335,13 +335,15 @@ namespace mars
                 else
                     depthState->depthWriteEnable = VK_FALSE;
             }
+
             depthState->depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
 
-            VkPipelineColorBlendAttachmentState colorBlendAttachment{};
-            colorBlendAttachment.blendEnable = VK_FALSE;
+            //auto colorBlendState = vsg::ColorBlendState::create();
+            vsg::ref_ptr<vsg::ColorBlendState> colorBlendState;
 
             if(materialSpec.hasKey("transparency") && (double)materialSpec["transparency"] > 0.0)
             {
+                VkPipelineColorBlendAttachmentState colorBlendAttachment{};
                 colorBlendAttachment.blendEnable = VK_TRUE;
                 colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT |
                     VK_COLOR_COMPONENT_G_BIT |
@@ -355,13 +357,8 @@ namespace mars
                 colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
                 colorBlendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
                 //colorBlendState->attachments.push_back(attachment);
-            }
-            vsg::ref_ptr<vsg::ColorBlendState> colorBlendState;
-            if(colorBlendAttachment.blendEnable)
-            {
                 colorBlendState = vsg::ColorBlendState::create(vsg::ColorBlendState::ColorBlendAttachments{colorBlendAttachment});
-            }
-            else
+            } else
             {
                 colorBlendState = vsg::ColorBlendState::create();
             }
