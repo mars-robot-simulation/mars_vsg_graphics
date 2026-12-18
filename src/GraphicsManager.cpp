@@ -1181,23 +1181,23 @@ namespace mars
                     if(!intersector->intersections.empty())
                     {
                         //std::cout << "pick: " << window->mouseX << " " << window->mouseY << std::endl;                                 // sort the intersections front to back
-                        auto intersection = intersector->intersections[0];
                         for(auto &it: intersector->intersections)
                         {
-                            if(it->ratio < intersection->ratio)
+                            // handle pick event on all intersections
+                            // todo: sort interactions by ratio
+                            if(handlePickEvent(it, false))
                             {
-                                intersection = it;
+                                break;
                             }
                         }
-                        handlePickEvent(intersection, false);
                     }
-
                 }
             }
             // fprintf(stderr, ". ");
             // // pass any events into EventHandlers assigned to the Viewer
             if(dirty_)
             {
+                LOG_ERROR("#");
                 viewer->compile();
                 compileXRViewer();
                 dirty_ = false;
@@ -1733,8 +1733,11 @@ namespace mars
             //     std::cout << "pick: " << worldPos.x << " " <<  worldPos.y << "   " << click << std::endl;
             // }
 
-            // identify draw object
+            // we assume the event always as handled because the the gw is processing a list of intersections
+            // we only continue in the list if we have a filter on the intersection object and the client
+            // is not handling it
             bool handled = false;
+            skipPickEvent = false;
             for(auto node: intersection->nodePath)
             {
                 auto transform = node->cast<vsg::MatrixTransform>();
@@ -1754,6 +1757,7 @@ namespace mars
                                 //LOG_ERROR("...   check: %s", client.first.c_str());
                                 if(obj.second->name == client.first)
                                 {
+                                    // so we have a filter for the object and check if the client handle it
                                     //LOG_ERROR("...     found client");
                                     for(auto &ec: client.second)
                                     {
@@ -1762,6 +1766,7 @@ namespace mars
                                             if(ec->pointerClickEvent(pos.x, pos.y))
                                             {
                                                 handled = true;
+                                                skipPickEvent = true;
                                             }
                                         }
                                         else
@@ -1769,6 +1774,7 @@ namespace mars
                                             if(ec->pointerEvent(pos.x, pos.y))
                                             {
                                                 handled = true;
+                                                skipPickEvent = true;
                                             }
                                         }
                                     }
@@ -1779,7 +1785,28 @@ namespace mars
                     break;
                 }
             }
+            // if(click && !skipPickEvent)
+            // {
+            //     // hack, todo: define proper event interface
+            //     for(auto &c: xrClients)
+            //     {
+            //         c->select(utils::Vector(worldPos.x, worldPos.y, worldPos.z));
+            //     }
+            // }
             return handled;
+        }
+
+        void GraphicsManager::handleRayPickEvent(vsg::dvec3 rayStart, vsg::dvec3 rayEnd, bool click)
+        {
+            if(click && !skipPickEvent)
+            {
+                // hack, todo: define proper event interface
+                for(auto &c: xrClients)
+                {
+                    c->rayPick(utils::Vector(rayStart.x, rayStart.y, rayStart.z),
+                               utils::Vector(rayEnd.x, rayEnd.y, rayEnd.z));
+                }
+            }
         }
 
         bool GraphicsManager::handleReleaseEvent()

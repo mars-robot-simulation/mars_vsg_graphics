@@ -48,42 +48,56 @@ namespace mars
             gw->mouseX = event.x;
             gw->mouseY = event.y;
             bool handlerClick = false;
+            bool found = false;
             if(gw->pick(event.x, event.y))
             {
 
                 //LOG_ERROR("test interactionHandlers");
-                for(auto &it: interactionHandlers)
+                // intersection handlers are for instance manipulator objects
+                for(auto &intersection: gw->intersections)
                 {
-                    //LOG_ERROR("-------");
-                    if(it->haveInteraction(gw->pickNodePath))
+                    for(auto &it: interactionHandlers)
                     {
-                        if(activeHandler != it)
+                        //LOG_ERROR("-------");
+                        if(it->haveInteraction(intersection->nodePath))
                         {
-                            if(activeHandler)
+                            found = true;
+                            if(activeHandler != it)
                             {
-                                activeHandler->setActive(false);
+                                if(activeHandler)
+                                {
+                                    activeHandler->setActive(false);
+                                }
+                                activeHandler = it;
+                                activeHandler->setActive(true);
                             }
-                            activeHandler = it;
-                            activeHandler->setActive(true);
+                            handlerClick = true;
+                            break;
                         }
-                        handlerClick = true;
-                        break;
                     }
+                    if(found) break;
                 }
-                if(!handlerClick && activeHandler)
+                // if(!handlerClick && activeHandler)
+                // {
+                //     activeHandler->setActive(false);
+                //     activeHandler = nullptr;
+                // }
+
+                // if there is no handler active we forward the event to graphics manager
+                if(!handlerClick) //activeHandler)
                 {
-                    activeHandler->setActive(false);
-                    activeHandler = nullptr;
-                }
-                if(!activeHandler)
-                {
-                    if(gw->gm->handlePickEvent(gw->intersection))
+                    for(auto &intersection: gw->intersections)
                     {
-                        event.handled = true;
+                        if(gw->gm->handlePickEvent(intersection))
+                        {
+                            event.handled = true;
+                            break;
+                        }
                     }
+                    gw->gm->handleRayPickEvent(gw->mouseRayStart, gw->mouseRayEnd);
                 }
             }
-            else if(activeHandler)
+            if(activeHandler)
             {
                 activeHandler->pointerClickEvent(event.x, event.y);
             }
@@ -227,7 +241,7 @@ namespace mars
                 }
             }
 #endif
-            
+
             //auto clearColor = vsg::vec4(0.2f, 0.2f, 0.7f, 1.0f);
             // todo: evaluate msaa
             VkSampleCountFlagBits samples = false ? VK_SAMPLE_COUNT_8_BIT : VK_SAMPLE_COUNT_1_BIT;
@@ -330,11 +344,11 @@ namespace mars
                     auto vkDevice = window->windowAdapter->getOrCreateDevice();
                     auto graphicsBinding = vsgvr::GraphicsBindingVulkan::create(vkInstance, physicalDevice, vkDevice, physicalDevice->getQueueFamily(VK_QUEUE_GRAPHICS_BIT), 0);
                     traits->device = vkDevice;
-                    
+
                     // Configure the OpenXR session, managed by a vsgvr Viewer
                     // As part of this, perform further trait validation, and selection of appropriate rendering parameters
                     gm->vrViewer = vsgvr::Viewer::create(gm->xrInstance, graphicsBinding);
-                
+
                     auto vrSession = gm->vrViewer->getSession();
                     xrTraits->swapchainFormat = selectSwapchainFormat(vrSession);
                     xrTraits->swapchainSampleCount = selectSwapchainSampleCount(vrSession, traits->samples);
@@ -381,6 +395,7 @@ namespace mars
                     traits->device = window->windowAdapter->getOrCreateDevice();
                 }
 #endif
+
                 GuiHelper::device = traits->device;
 
                 uint32_t width_ = window->traits->width;
@@ -425,7 +440,7 @@ namespace mars
                 layout->addWidget(container2);
                 container->setLayout(layout);
                 //container2->setParent(container);
-                
+
 #else
                 container = QWidget::createWindowContainer(window, nullptr);
                 container->setGeometry(window->traits->x, window->traits->y, window->traits->width, window->traits->height);
@@ -669,22 +684,72 @@ namespace mars
 
         bool GraphicsWidget::pick(const double x, const double y)
         {
-            auto intersector = vsg::LineSegmentIntersector::create(*(graphicsCamera->camera), x, y);
+            auto &camera = *(graphicsCamera->camera);
+            auto intersector = vsg::LineSegmentIntersector::create(camera, x, y);
             contentGroup->accept(*intersector);
+
+            // calculate ray of intersector for manual intersection handling
+            {
+                auto viewport = camera.getViewport();
+                vsg::vec2 ndc(0.0f, 0.0f);
+                if ((viewport.width > 0) && (viewport.height > 0))
+                {
+                    ndc.set((static_cast<float>(x) - viewport.x) / viewport.width, (static_cast<float>(y) - viewport.y) / viewport.height);
+                }
+                auto projectionMatrix = camera.projectionMatrix->transform();
+                auto viewMatrix = camera.viewMatrix->transform();
+                bool reverse_depth = (projectionMatrix(2, 2) > 0.0);
+                vsg::dvec3 ndc_near(ndc.x * 2.0 - 1.0, ndc.y * 2.0 - 1.0, reverse_depth ? viewport.maxDepth : viewport.minDepth);
+                vsg::dvec3 ndc_far(ndc.x * 2.0 - 1.0, ndc.y * 2.0 - 1.0, reverse_depth ? viewport.minDepth : viewport.maxDepth);
+                auto inv_projectionMatrix = vsg::inverse(projectionMatrix);
+                vsg::dvec3 eye_near = inv_projectionMatrix * ndc_near;
+                vsg::dvec3 eye_far = inv_projectionMatrix * ndc_far;
+                vsg::dmat4 eyeToWorld = inverse(viewMatrix);
+                mouseRayStart = eyeToWorld * eye_near;
+                mouseRayEnd = eyeToWorld * eye_far;
+            }
+
             if (intersector->intersections.empty()) return false;
             // sort the intersections front to back
-            intersection = intersector->intersections[0];
+            //intersection = intersector->intersections[0];
+            bool found = false;
+            intersections.clear();
             for(auto &it : intersector->intersections)
             {
-                if(it->ratio < intersection->ratio)
+                // todo: sort intersections by ratio
+                if(it->nodePath.size() > 0)
                 {
-                    intersection = it;
+                    found = true;
+                    bool inserted = false;
+                    for(std::vector<vsg::ref_ptr<vsg::LineSegmentIntersector::Intersection>>::iterator it2 = intersections.begin(); it2 != intersections.end(); ++it2)
+                    {
+                        if((*it2)->ratio > it->ratio)
+                        {
+                            inserted = true;
+                            intersections.insert(it2, it);
+                            break;
+                        }
+                    }
+                    if(!inserted)
+                    {
+                        intersections.push_back(it);
+                    }
+                } else
+                {
+                    LOG_ERROR("found intersection with zero node path");
                 }
+                // if(it->ratio < intersection->ratio)
+                // {
+                //     intersection = it;
+                // }
             }
-            //LOG_ERROR("found intersection at %g %g %g", intersection->worldIntersection.x, intersection->worldIntersection.y, intersection->worldIntersection.z);
+            // if(found)
+            // {
+            //     LOG_ERROR("found intersection at %g %g %g", intersections[0]->worldIntersection.x, intersections[0]->worldIntersection.y, intersections[0]->worldIntersection.z);
+            // }
             //const vsg::MatrixTransform* transform;
 
-            pickNodePath = intersection->nodePath;
+            //pickNodePath = intersection->nodePath;
             // for (auto node : intersection->nodePath)
             // {
             //     transform = node->cast<vsg::MatrixTransform>();
@@ -695,8 +760,7 @@ namespace mars
             //         return true;
             //     }
             // }
-            if(intersection->nodePath.size() > 0) return true;
-            return false;
+            return found;
         }
 
     } // end of namespace vsg_graphics

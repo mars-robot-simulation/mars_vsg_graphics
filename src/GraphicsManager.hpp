@@ -282,6 +282,7 @@ namespace mars
 
             virtual void addUVPointerClient(const std::string &node, interfaces::UVPointerClient *cl);
             bool handlePickEvent(vsg::ref_ptr<vsg::LineSegmentIntersector::Intersection> intersection, bool click=true);
+            void handleRayPickEvent(vsg::dvec3 rayStart, vsg::dvec3 rayEnd, bool click=true);
             bool handleReleaseEvent();
 
 #ifdef XRTEST
@@ -323,7 +324,7 @@ namespace mars
             std::map<unsigned long long, GraphicsWidget*> windows;
             std::vector<ExternNode> externNodes;
             GuiHelper *guiHelper;
-            bool dirty_;
+            bool dirty_, skipPickEvent;
             std::map<std::string, vsg::ref_ptr<Manipulator>> manipulators;
             std::map<std::string, std::vector<interfaces::UVPointerClient*>> uvPointerClients;
             bool uvPointerTrackingActive;

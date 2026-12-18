@@ -193,9 +193,10 @@ namespace mars
             vsg::ref_ptr<vsg::RenderGraph> renderGraph;
             vsg::ref_ptr<vsg::Group> overlayGroup;
             vsg::ref_ptr<vsg::Group> contentGroup;
-            vsg::ref_ptr<vsg::LineSegmentIntersector::Intersection> intersection;
+            std::vector<vsg::ref_ptr<vsg::LineSegmentIntersector::Intersection>> intersections;
+            vsg::dvec3 mouseRayStart, mouseRayEnd;
             GraphicsCamera *graphicsCamera;
-            std::vector<const vsg::Node*> pickNodePath;
+            //std::vector<const vsg::Node*> pickNodePath;
             vsg::ref_ptr<EventHandler> eventHandler;
             GraphicsManager* gm;
 
