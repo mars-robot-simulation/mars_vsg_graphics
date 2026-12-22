@@ -19,6 +19,8 @@
 #include <vsgXchange/all.h>
 #include <vsgQt/Viewer.h>
 
+#include <atomic>
+
 namespace mars
 {
     namespace vsg_graphics
@@ -314,6 +316,7 @@ namespace mars
             vsg::ref_ptr<vsg::Group> rootNode;
             vsg::ref_ptr<vsg::Group> contentGroup;
             vsg::ref_ptr<vsg::ResourceHints> hints;
+            vsg::ref_ptr<vsg::DirectionalLight> directionalLight;
             vsg::ref_ptr<vsg::CompileTraversal> compileTraversal;
 
         private:
@@ -334,6 +337,17 @@ namespace mars
             std::map<std::string, std::vector<interfaces::UVPointerClient*>> uvPointerClients;
             bool uvPointerTrackingActive;
 
+            // shadows: Graphics/mars_shadows (bool) and Graphics/penumbraRadius (double, meters;
+            // <= 0.0 selects hard shadows)
+            cfg_manager::cfgPropertyStruct marsShadows_, penumbraRadius_;
+            // set by cfgUpdateProperty (possibly from another thread), applied in draw()
+            std::atomic<bool> shadowSettingsDirty{false};
+            // number of shadow map cascades of the directional light
+            static constexpr uint32_t shadowMapCascades = 5;
+            // Graphics/shadowTextureSize (int): width and height of each shadow map in texels;
+            // only evaluated at startup since the shadow map images are created on compile
+            cfg_manager::cfgPropertyStruct shadowTextureSize_;
+
             // mars event handling
             std::list<interfaces::GraphicsUpdateInterface*> graphicsUpdateObjects;
             std::list<interfaces::XRClient*> xrClients;
@@ -344,6 +358,9 @@ namespace mars
             int coordsWindowMask, gridWindowMask;
             std::vector<cfg_manager::cfgPropertyStruct*> cfgProperties;
             void setupCFG(void);
+
+            uint32_t getShadowTextureSize(void) const;
+            void applyShadowSettings(void);
 
         }; // end of class GraphicsManagerInterface
 

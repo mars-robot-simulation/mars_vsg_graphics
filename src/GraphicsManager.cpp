@@ -6,6 +6,8 @@
 #include "Grid.hpp"
 #include "config.h"
 #include "ImageUtils.hpp"
+#include "ViewDependentState.hpp"
+
 #include <vsgXchange/all.h>
 #include <mars_utils/misc.h>
 #include <mars_utils/mathUtils.h>
@@ -193,19 +195,22 @@ namespace mars
                 ambientLight->intensity = 0.08f;
                 rootNode->addChild(ambientLight);
 
-                auto directionalLight = vsg::DirectionalLight::create();
+                directionalLight = vsg::DirectionalLight::create();
                 directionalLight->name = "directional";
                 directionalLight->color.set(1.0f, 1.0f, 1.0f);
                 directionalLight->intensity = 0.9f;
                 directionalLight->direction.set(-1.0f, -1.0f, -5.0f);
-                //directionalLight->shadowSettings = vsg::HardShadows::create(4); // 4 Kaskaden
-                directionalLight->shadowSettings = vsg::SoftShadows::create(5, 0.005f);
-                //directionalLight->shadowSettings = vsg::SoftShadows::create(4, 0.005f);
+                // shadow settings from the configuration (Graphics/marsShadow, Graphics/penumbraRadius)
+                applyShadowSettings();
                 rootNode->addChild(directionalLight);
 
-                auto hints = vsg::ResourceHints::create();
-                hints->numShadowMapsRange = {4, 8};
-                hints->shadowMapSize = {4096, 4096};
+                hints = vsg::ResourceHints::create();
+                hints->numShadowMapsRange = {shadowMapCascades, 8};
+                const uint32_t shadowTextureSize = getShadowTextureSize();
+                hints->shadowMapSize = {shadowTextureSize, shadowTextureSize};
+                // ResourceHints can only increase the shadow map size above VSG's default
+                // of 2048 (std::max); our ViewDependentState applies the size directly
+                ViewDependentState::shadowMapSize = {shadowTextureSize, shadowTextureSize};
 
                 // todo: create version without qt
                 viewer = vsgQt::Viewer::create();
@@ -1354,7 +1359,7 @@ namespace mars
             if(dirty_)
             {
                 LOG_ERROR("#");
-                viewer->compile();
+                viewer->compile(hints);
                 compileXRViewer();
                 dirty_ = false;
             }
@@ -1362,6 +1367,11 @@ namespace mars
             //viewer->render();
 
             //if (viewer->advanceToNextFrame(vsg::Viewer::UseTimeSinceStartPoint))
+            // apply changed shadow configuration in the render thread
+            if(shadowSettingsDirty.exchange(false))
+            {
+                applyShadowSettings();
+            }
 
             if (viewer->advanceToNextFrame())
             {
@@ -1537,6 +1547,21 @@ namespace mars
                     }
                 }
             }
+            else if(_property.paramId == marsShadows_.paramId ||
+                    _property.paramId == penumbraRadius_.paramId)
+            {
+                // values are already copied by the loop above; the light is
+                // updated in draw() to avoid changing it while recording
+                shadowSettingsDirty = true;
+            }
+            else if(_property.paramId == shadowTextureSize_.paramId)
+            {
+                // the shadow map images are allocated when the views are compiled
+                // and are not recreated at runtime
+                LOG_WARN("Graphics/shadowTextureSize changed to %d: takes effect after restart",
+                         _property.iValue);
+            }
+
         }
 
         void GraphicsManager::produceData(const data_broker::DataInfo &info,
@@ -1583,9 +1608,71 @@ namespace mars
                                                         std::numeric_limits<int>::max(), this).iValue;
             gridWindowMask = cfg->getOrCreateProperty("Graphics", "gridWindowMask",
                                                       std::numeric_limits<int>::max(), this).iValue;
+
+            marsShadows_ = cfg->getOrCreateProperty("Graphics", "marsShadow",
+                                                    true, this);
+            cfgProperties.push_back(&marsShadows_);
+            // radius of the penumbra in meters, <= 0.0 results in hard shadows
+            penumbraRadius_ = cfg->getOrCreateProperty("Graphics", "penumbraRadius",
+                                                       0.005, this);
+            cfgProperties.push_back(&penumbraRadius_);
+            // size of each shadow map (cascade) in texels, used at startup only;
+            // GPU memory per view with shadows: cascades * size^2 * 4 bytes
+            shadowTextureSize_ = cfg->getOrCreateProperty("Graphics", "shadowTextureSize",
+                                                          4096, this);
+            cfgProperties.push_back(&shadowTextureSize_);
+
 #ifdef XRTEST
             xr = cfg->getOrCreateProperty("Graphics", "xr", xr, this).bValue;
 #endif
+        }
+
+        uint32_t GraphicsManager::getShadowTextureSize(void) const
+        {
+            // keep the value in a sensible range; the upper bound of 8192 is supported by
+            // practically all desktop GPUs (maxImageDimension2D) incl. Apple GPUs via MoltenVK
+            constexpr int minSize = 256;
+            constexpr int maxSize = 8192;
+            int size = shadowTextureSize_.iValue;
+            if(size < minSize || size > maxSize)
+            {
+                const int clamped = std::min(std::max(size, minSize), maxSize);
+                LOG_WARN("Graphics/shadowTextureSize %d out of range [%d, %d], using %d",
+                         size, minSize, maxSize, clamped);
+                size = clamped;
+            }
+            return static_cast<uint32_t>(size);
+        }
+
+
+        void GraphicsManager::applyShadowSettings(void)
+        {
+            if(!directionalLight) return;
+
+            if(!marsShadows_.bValue)
+            {
+                // no shadow settings -> ViewDependentState records no shadow maps
+                // for this light and plight.frag skips the shadow lookup
+                directionalLight->shadowSettings = {};
+                return;
+            }
+
+            const float radius = static_cast<float>(penumbraRadius_.dValue);
+            if(radius > 0.0f)
+            {
+                // reuse existing soft shadow settings, only the radius changes
+                if(auto soft = directionalLight->shadowSettings.cast<vsg::SoftShadows>())
+                {
+                    soft->penumbraRadius = radius;
+                } else
+                {
+                    directionalLight->shadowSettings = vsg::SoftShadows::create(shadowMapCascades, radius);
+                }
+            }
+            else if(!directionalLight->shadowSettings.cast<vsg::HardShadows>())
+            {
+                directionalLight->shadowSettings = vsg::HardShadows::create(shadowMapCascades);
+            }
         }
 
         void GraphicsManager::getTextureSize(std::string materialName,

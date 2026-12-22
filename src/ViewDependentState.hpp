@@ -14,6 +14,11 @@ namespace mars
             void init(vsg::ResourceRequirements& requirements) override;
             void traverse(vsg::RecordTraversal& rt) const override;
             vsg::ref_ptr<WorldTransformUniformValue> worldTransformUniform;
+
+            // Size of each shadow map in texels used by all views with shadow maps,
+            // set by GraphicsManager from Graphics/shadowTextureSize before the first compile.
+            // {0, 0} keeps the size from the ResourceHints / VSG default.
+            static inline vsg::uivec2 shadowMapSize{0, 0};
         };
     }
 }

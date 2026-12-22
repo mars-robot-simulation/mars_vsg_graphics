@@ -46,8 +46,42 @@ namespace mars
             worldTransformUniform = WorldTransformUniformValue::create();
             worldTransformUniform->setValue("name", "worldTransform");
             worldTransformUniform->properties.dataVariance = vsg::DataVariance::DYNAMIC_DATA_TRANSFER_AFTER_RECORD;
+            // The requirements are shared by all views of a compile, so changed values
+            // are restored after the base class has created the shadow map resources.
+            const auto numShadowMapsRange = requirements.numShadowMapsRange;
+            const auto requiredShadowMapSize = requirements.shadowMapSize;
+
+            if ((view->features & vsg::RECORD_SHADOW_MAPS) == 0)
+            {
+                // Views without RECORD_SHADOW_MAPS (background, overlay) must not get shadow maps:
+                // vsg::ViewDependentState::init() creates the shadow render graphs whenever
+                // maxShadowMaps > 0 (e.g. due to the minimum of ResourceHints::numShadowMapsRange),
+                // but compile() only creates their framebuffers with RECORD_SHADOW_MAPS.
+                // The CompileTraversal then compiles pipelines for a RenderGraph without
+                // RenderPass, which crashes in GraphicsPipeline::Implementation.
+                requirements.numShadowMapsRange = {0, 0};
+                vsg::ViewDependentState::init(requirements);
+                requirements.numShadowMapsRange = numShadowMapsRange;
+            }
+            else  if (shadowMapSize.x > 0 && shadowMapSize.y > 0)
+            {
+                // ResourceRequirements::apply(ResourceHints) merges the hint with
+                // std::max(default 2048, hint), so sizes below 2048 from the ResourceHints
+                // are ignored. Set the configured size directly instead.
+                requirements.shadowMapSize = shadowMapSize;
+            }
 
             vsg::ViewDependentState::init(requirements);
+
+            requirements.numShadowMapsRange = numShadowMapsRange;
+            requirements.shadowMapSize = requiredShadowMapSize;
+
+            if (shadowDepthImage && (view->features & vsg::RECORD_SHADOW_MAPS) != 0)
+            {
+                fprintf(stderr, "ViewDependentState: %u shadow maps of %ux%u texels\n",
+                        static_cast<unsigned int>(shadowMaps.size()),
+                        shadowDepthImage->extent.width, shadowDepthImage->extent.height);
+            }
 
             // fixed binding, independent of the number of bindings the VSG version creates
             unsigned int binding = WORLD_TRANSFORM_BINDING;
