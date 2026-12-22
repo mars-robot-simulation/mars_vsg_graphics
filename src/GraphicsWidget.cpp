@@ -1,5 +1,9 @@
 #include <QWidget>
 #include <QVBoxLayout>
+#include <QWindow>
+#include <QCoreApplication>
+#include <QGuiApplication>
+#include <QEvent>
 
 #include "GraphicsWidget.hpp"
 #include "GraphicsCamera.hpp"
@@ -16,6 +20,56 @@
 #define CULL_LAYER (1 << (widgetID-1))
 
 #include "ImageUtils.hpp"
+
+namespace
+{
+    /**
+     * Keyboard input for the vsgQt::Window embedded with QWidget::createWindowContainer.
+     *
+     * If the container is part of another window (e.g. the central widget of the main
+     * window in docking mode) a mouse click goes directly to the embedded native window
+     * and does not move the Qt keyboard focus. Key events are then delivered to the focus
+     * widget of the main window and propagate only to its parents, never to the
+     * embedded window.
+     *
+     * On a mouse press in the embedded window the container gets the focus. Its FocusIn
+     * handling (QWindowContainer) activates the embedded window, which then becomes the
+     * focus window and receives the key events directly; the container drops its widget
+     * focus again at that point.
+     *
+     * setFocus() must only be called while the embedded window is not the focus window:
+     * a FocusIn of the container while the embedded window had the focus makes
+     * QWindowContainer (Qt5) move the focus to the next widget in the focus chain, i.e.
+     * every second click would remove the focus.
+     *
+     * Key events that still end up at the container are forwarded to the vsgQt::Window.
+     */
+    class EmbeddedWindowFocusFilter : public QObject
+    {
+    public:
+        EmbeddedWindowFocusFilter(QWindow *window, QWidget *container) :
+            QObject(container), window(window), container(container)
+        {
+        }
+
+        bool eventFilter(QObject *object, QEvent *event) override
+        {
+            if(object == window)
+            {
+                if(event->type() == QEvent::MouseButtonPress &&
+                   QGuiApplication::focusWindow() != window)
+                {
+                    container->setFocus(Qt::MouseFocusReason);
+                }
+            }
+            return false;
+        }
+
+    private:
+        QWindow *window;
+        QWidget *container;
+    };
+}
 
 namespace mars
 {
@@ -511,6 +565,7 @@ namespace mars
                 // todo: second window replaces first one at the moment
                 gm->viewer->addRecordAndSubmitTaskAndPresentation({commandGraph});
 
+                QWidget *windowContainer = nullptr;
 #ifdef WIN32d
                 container = new QWidget();
                 container->setGeometry(window->traits->x, window->traits->y, window->traits->width, window->traits->height);
@@ -522,12 +577,17 @@ namespace mars
                 layout->addWidget(container2);
                 container->setLayout(layout);
                 //container2->setParent(container);
-
+                windowContainer = container2;
 #else
                 container = QWidget::createWindowContainer(window, nullptr);
                 container->setGeometry(window->traits->x, window->traits->y, window->traits->width, window->traits->height);
-                container->setFocusPolicy(Qt::StrongFocus);
+                windowContainer = container;
 #endif
+                // keyboard events for the embedded window, e.g. in docking mode of the main gui
+                windowContainer->setFocusPolicy(Qt::StrongFocus);
+                auto focusFilter = new EmbeddedWindowFocusFilter(window, windowContainer);
+                window->installEventFilter(focusFilter);
+                windowContainer->installEventFilter(focusFilter);
                 // for none rtt widgets we create an overlay view
                 overlayGroup = vsg::Group::create();
                 VkExtent2D targetExtent{(unsigned int)width_, (unsigned int)height_};
