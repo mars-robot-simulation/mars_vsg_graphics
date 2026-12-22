@@ -313,6 +313,7 @@ namespace mars
             vsg::ref_ptr<vsgQt::Viewer> viewer;
             vsg::ref_ptr<vsg::Group> rootNode;
             vsg::ref_ptr<vsg::Group> contentGroup;
+            vsg::ref_ptr<vsg::ResourceHints> hints;
             vsg::ref_ptr<vsg::CompileTraversal> compileTraversal;
 
         private:

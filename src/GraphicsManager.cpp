@@ -198,7 +198,14 @@ namespace mars
                 directionalLight->color.set(1.0f, 1.0f, 1.0f);
                 directionalLight->intensity = 0.9f;
                 directionalLight->direction.set(-1.0f, -1.0f, -5.0f);
+                //directionalLight->shadowSettings = vsg::HardShadows::create(4); // 4 Kaskaden
+                directionalLight->shadowSettings = vsg::SoftShadows::create(5, 0.005f);
+                //directionalLight->shadowSettings = vsg::SoftShadows::create(4, 0.005f);
                 rootNode->addChild(directionalLight);
+
+                auto hints = vsg::ResourceHints::create();
+                hints->numShadowMapsRange = {4, 8};
+                hints->shadowMapSize = {4096, 4096};
 
                 // todo: create version without qt
                 viewer = vsgQt::Viewer::create();
@@ -326,6 +333,11 @@ namespace mars
                     //LOG_ERROR("windowMask: %d, drawObjectMask: %d (set: %d)", windowMask, drawObject->mask, drawObject->maskSet);
                     if(drawObject->drawObject)
                     {
+                        // compile new drawobject
+                        // todo: distinguis between initial load and dynamic load
+                        //if(!compileTraversal) compileTraversal = vsg::CompileTraversal::create(*viewer);
+                        //compileTraversal->compile(drawObject->materialStateGroup);
+
                         if(!drawObject->maskSet || (drawObject->maskSet && drawObject->mask & windowMask))
                         {
                             drawObject->parents.push_back(it.second->contentGroup);
@@ -398,7 +410,7 @@ namespace mars
                         // compile new drawobject
                         if(!compileTraversal) compileTraversal = vsg::CompileTraversal::create(*viewer);
                         compileTraversal->compile(drawObject->materialStateGroup);
-                        
+
                         if(!drawObject->maskSet || (drawObject->maskSet && drawObject->mask & windowMask))
                         {
                             drawObject->parents.push_back(it.second->backgroundGroup);
@@ -1230,6 +1242,7 @@ namespace mars
             if(!xr) return;
             for(auto &cl: vrViewer->compositionLayers)
             {
+                viewer->compile(hints);
                 cl->compile();
             }
 #endif

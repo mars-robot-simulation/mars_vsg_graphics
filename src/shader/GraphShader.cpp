@@ -22,7 +22,7 @@ layout(push_constant) uniform PushConstants {
     mat4 modelView;
 } pc;
 
-layout(set = 1, binding = 5) uniform WorldTransform{
+layout(set = 1, binding = 8) uniform WorldTransform{
     mat4 projectionInverse;
     mat4 viewInverse;
 } wt;
@@ -45,11 +45,10 @@ layout(push_constant) uniform PushConstants {
 } pc;
 
 
-layout(set = 1, binding = 5) uniform WorldTransform{
+layout(set = 1, binding = 8) uniform WorldTransform{
     mat4 projectionInverse;
     mat4 viewInverse;
 } wt;
-
 
 layout(set = 0, binding = 0) uniform PbrMaterial
 {

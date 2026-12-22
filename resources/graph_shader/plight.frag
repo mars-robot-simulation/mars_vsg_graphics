@@ -4,6 +4,128 @@ const float RECIPROCAL_PI2 = 0.15915494;
 const float EPSILON = 1e-6;
 const float c_MinRoughness = 0.04;
 
+// ---------------------------------------------------------------------------
+// Shadow maps provided by vsg::ViewDependentState (view descriptor set = 1).
+// The uniforms shadowMaps, shadowMapShadowSampler and (if available)
+// shadowMapBias are declared by MARSStateGroup (addShadowMapUniforms),
+// which also defines MARS_SHADOW_MAP_BIAS for VSG versions providing it.
+// ---------------------------------------------------------------------------
+
+// shift the eye space position along the normal to reduce shadow acne
+vec3 calculateShadowEyePos(vec3 eyePos, vec3 normal, vec3 direction)
+{
+#ifdef MARS_SHADOW_MAP_BIAS
+    float normalOffset = shadowMapBias.normalOffset;
+    float slopeBias = shadowMapBias.slopeBias;
+#else
+    // defaults of vsg::ShadowMapBias
+    const float normalOffset = 0.005;
+    const float slopeBias = 0.001;
+#endif
+    float cosLight = dot(normal, direction);
+    float sinLight = sqrt(max(1.0 - cosLight * cosLight, 0.0));
+    return eyePos + normal * (sinLight * (normalOffset + slopeBias * length(eyePos)));
+}
+
+// number of samples for soft shadows (cost per shadowed light and fragment)
+#ifndef MARS_SHADOW_SAMPLES
+#define MARS_SHADOW_SAMPLES 8
+#endif
+
+// Looks up one eye space position in the cascades of a light.
+// lightDataIndex points to the first cascade matrix of the light (behind the settings entry),
+// shadowMapIndex to its first layer in the shadowMaps array.
+// Cascades are tested in order; the first one containing the position is used.
+// Returns false if the position is outside of all cascades.
+bool shadowLookup(vec3 pos, int lightDataIndex, int shadowMapIndex, int shadowMapCount,
+                  out float coverage, out int cascade)
+{
+    for (cascade = 0; cascade < shadowMapCount; ++cascade)
+    {
+        mat4 sm_matrix = mat4(lightData.values[lightDataIndex],
+                              lightData.values[lightDataIndex+1],
+                              lightData.values[lightDataIndex+2],
+                              lightData.values[lightDataIndex+3]);
+
+        vec4 sm_tc = sm_matrix * vec4(pos, 1.0);
+        sm_tc.xyz /= sm_tc.w;
+
+        if (all(greaterThanEqual(sm_tc.xyz, vec3(0.0))) && all(lessThanEqual(sm_tc.xyz, vec3(1.0))))
+        {
+            coverage = texture(sampler2DArrayShadow(shadowMaps, shadowMapShadowSampler),
+                               vec4(sm_tc.st, shadowMapIndex + cascade, sm_tc.z)).r;
+            return true;
+        }
+
+        // each cascade occupies 8 vec4 entries in lightData (texgen matrix + inverse)
+        lightDataIndex += 8;
+    }
+    coverage = 0.0;
+    return false;
+}
+
+// Interleaved gradient noise (Jimenez 2014), used to rotate the sample pattern per pixel
+float interleavedGradientNoise(vec2 pos)
+{
+    return fract(52.9829189 * fract(dot(pos, vec2(0.06711056, 0.00583715))));
+}
+
+// Returns the shadow coverage of one directional light (0.0 = lit, 1.0 = fully shadowed).
+// lightDataIndex points to the shadow settings entry of the light:
+//   r = number of cascades, g = penumbra radius in meters (vsg::SoftShadows) or < 0 for hard shadows
+float shadowCoverageDirectional(vec3 shadowEyePos, vec3 normal, int lightDataIndex, int shadowMapIndex, inout vec3 debugColor)
+{
+    vec4 shadowMapSettings = lightData.values[lightDataIndex++];
+    int shadowMapCount = int(shadowMapSettings.r);
+    float penumbraRadius = shadowMapSettings.g;
+
+    float coverage;
+    int cascade;
+
+    // hard shadows: vsg::HardShadows writes g = -1
+    if (penumbraRadius <= 0.0)
+    {
+        bool inside = shadowLookup(shadowEyePos, lightDataIndex, shadowMapIndex, shadowMapCount, coverage, cascade);
+#ifdef SHADOWMAP_DEBUG
+        const vec3 cascadeColors[5] = vec3[](vec3(1,0,0), vec3(0,1,0), vec3(0,0,1), vec3(1,1,0), vec3(0,1,1));
+        if (inside) debugColor = cascade < 5 ? cascadeColors[cascade] : vec3(1.0);
+#endif
+        return coverage;
+    }
+
+    // soft shadows (PCF): average several lookups on a disk of radius penumbraRadius
+    // in the tangent plane of the surface. Sampling along the surface keeps the
+    // depth of the samples consistent with the receiver and avoids self shadowing.
+    vec3 T = normalize(abs(normal.x) > 0.9 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0)));
+    vec3 B = cross(normal, T);
+
+    // Vogel disk (golden angle spiral), rotated per pixel to turn banding into noise
+    const float goldenAngle = 2.39996323;
+    float rotation = interleavedGradientNoise(gl_FragCoord.xy) * 2.0 * PI;
+
+    float sum = 0.0;
+    int validSamples = 0;
+    for (int i = 0; i < MARS_SHADOW_SAMPLES; ++i)
+    {
+        float r = sqrt((float(i) + 0.5) / float(MARS_SHADOW_SAMPLES));
+        float theta = float(i) * goldenAngle + rotation;
+        vec2 offset = penumbraRadius * r * vec2(cos(theta), sin(theta));
+
+        if (shadowLookup(shadowEyePos + offset.x * T + offset.y * B, lightDataIndex, shadowMapIndex, shadowMapCount, coverage, cascade))
+        {
+            sum += coverage;
+            ++validSamples;
+#ifdef SHADOWMAP_DEBUG
+            const vec3 cascadeColors[5] = vec3[](vec3(1,0,0), vec3(0,1,0), vec3(0,0,1), vec3(1,1,0), vec3(0,1,1));
+            if (i == 0) debugColor = cascade < 5 ? cascadeColors[cascade] : vec3(1.0);
+#endif
+        }
+    }
+
+    // samples outside of all cascades count as lit
+    return validSamples > 0 ? sum / float(validSamples) : 0.0;
+}
+
 // copied form vsgExample data/shaders/custom_pbr.frag
 // Encapsulate the various inputs used by the various functions in the shading equation
 // We store values in this struct to simplify the integration of alternative implementations
@@ -233,7 +355,7 @@ void pixellight_frag(vec4 base, vec3 n, float shadow, out vec4 outcol) {
   vec3 f0 = vec3(0.04);
   //mat4 view = inverse(wt.viewInverse);
   // todo: handle vertexColor?
-  baseColor = pbr.baseColorFactor;
+  baseColor = base;//pbr.baseColorFactor;
   vec3 specularColor = pbr.specularFactor.rgb;
   //base = pbr.diffuseFactor;
 
@@ -244,7 +366,7 @@ void pixellight_frag(vec4 base, vec3 n, float shadow, out vec4 outcol) {
 
   float alphaRoughness = perceptualRoughness * perceptualRoughness;
 
-  specularColor = mix(f0, specularColor.rgb, metallic);
+  specularColor = mix(f0, base.rgb, metallic);
 
   // Compute reflectance.
   float reflectance = max(max(specularColor.r, specularColor.g), specularColor.b);
@@ -267,6 +389,15 @@ void pixellight_frag(vec4 base, vec3 n, float shadow, out vec4 outcol) {
   }
   // some default ambient light
   //color += (baseColor.rgb * vec3(0.3, 0.3, 0.3));
+
+  // eye space position of the fragment (shadow map matrices expect eye space)
+  vec3 eyePos = viewPositionVarying.xyz / viewPositionVarying.w;
+  // index of the next layer in the shadowMaps array (counted over all lights)
+  int shadowMapIndex = 0;
+  // color is only changed if SHADOWMAP_DEBUG is defined
+  vec3 debugColor = vec3(0.0);
+
+//specularColor = pbr.specularFactor.rgb;
   if(numDirectionalLights > 0)
   {
       for(int i=0; i<numDirectionalLights; ++i)
@@ -274,21 +405,29 @@ void pixellight_frag(vec4 base, vec3 n, float shadow, out vec4 outcol) {
           vec4 lightColor = lightData.values[lightDataIndex++];
           vec3 direction = -lightData.values[lightDataIndex++].xyz;
           float brightness = lightColor.a;
-          // for shadowMapCount ...
+          // shadow factor of this light: starts with the shadow input of the node
+          // (1.0 = lit) and is reduced by the coverage of the light's shadow maps
+          float lightShadow = shadow;
           int shadowMapCount = int(lightData.values[lightDataIndex].r);
           if (shadowMapCount > 0)
           {
+              if (brightness > brightnessCutoff)
+              {
+                  vec3 shadowEyePos = calculateShadowEyePos(eyePos, normal, direction);
+                  lightShadow *= 1.0 - shadowCoverageDirectional(shadowEyePos, normal, lightDataIndex, shadowMapIndex, debugColor);
+              }
               lightDataIndex += 1 + 8 * shadowMapCount;
+              shadowMapIndex += shadowMapCount;
           }
           else
           {
               lightDataIndex++;
           }
           // if light is too shadowed to effect the rendering skip it
-          if (brightness <= brightnessCutoff ) continue;
+          float scale = brightness * lightShadow;
+          if (scale <= brightnessCutoff ) continue;
           vec3 l = direction;         // Vector from surface point to light
           vec3 h = normalize(l+eye);    // Half vector between both l and v
-          float scale = brightness;
 
           color.rgb += BRDF(lightColor.rgb * scale, eye, normal, l, h, perceptualRoughness, metallic, specularEnvironmentR0, specularEnvironmentR90, alphaRoughness, diffuseColor, specularColor, ambientOcclusion);
 
@@ -296,7 +435,7 @@ void pixellight_frag(vec4 base, vec3 n, float shadow, out vec4 outcol) {
   }
   /* { // some default diffuse light */
   /*     vec4 lightColor = vec4(0.8, 0.8, 0.8, 1.0); */
-  /*     vec3 direction = (view*vec4(5.0, 0.0, 0.0, 0.0)).xyz; */
+  /*     vec3 direction = (vec4(5.0, 0.0, 0.0, 0.0)).xyz; */
   /*     float brightness = 1.0; */
   /*     // for shadowMapCount ... */
   /*     vec3 l = direction;         // Vector from surface point to light */
@@ -349,6 +488,11 @@ void pixellight_frag(vec4 base, vec3 n, float shadow, out vec4 outcol) {
 
   // calculate output color
   outcol = vec4(color+pbr.emissiveFactor.xyz, 1.0);
+#ifdef SHADOWMAP_DEBUG
+  // tint the result with the color of the used cascade
+  outcol.rgb = mix(outcol.rgb, debugColor, 0.5);
+#endif
+
   //outcol = vec4(base.rgb, 1.0);
   //outcol = brightness* ((ambient + diffuse_)*base  + specular_ + gl_FrontMaterial.emission*base);
 

@@ -288,6 +288,9 @@ namespace mars
 
                 auto view = vsg::View::create(graphicsCamera->camera);
                 view->viewDependentState = ViewDependentState::create(view);
+                view->viewDependentState->maxShadowDistance = 200.0;
+                view->viewDependentState->lambda = 0.8;
+                view->viewDependentState->shadowMapBias = 0.02;
                 renderGraph->addChild(view);
                 contentGroup = vsg::Group::create();
                 contentGroup->addChild(gm->rootNode);
@@ -420,6 +423,9 @@ namespace mars
                 auto view = vsg::View::create(graphicsCamera->camera);
                 // try to override view dependent state implementation
                 view->viewDependentState = ViewDependentState::create(view);
+                view->viewDependentState->maxShadowDistance = 200.0;
+                view->viewDependentState->lambda = 0.8;
+                view->viewDependentState->shadowMapBias = 0.02;
                 view->addChild(contentGroup);
 
                 auto windowRenderPass = window->windowAdapter->getOrCreateRenderPass();
@@ -482,7 +488,9 @@ namespace mars
 
                 renderGraph->setClearValues(vsg::sRGB_to_linear(clearColor_));
 
-                auto bview = vsg::View::create(graphicsCamera->backgroundCam);
+                auto bview = vsg::View::create(graphicsCamera->backgroundCam,
+                                               vsg::ref_ptr<vsg::Node>{},
+                                               vsg::RECORD_LIGHTS);
                 // try to override view dependent state implementation
                 bview->viewDependentState = ViewDependentState::create(bview);
                 bview->addChild(backgroundGroup);
@@ -531,7 +539,9 @@ namespace mars
                                                        -0.5, 0.5,
                                                        0.001 * radius, radius * 100.5);
                 auto camera = vsg::Camera::create(ortho, lookAt, vsg::ViewportState::create(targetExtent));
-                overlayView = vsg::View::create(camera);
+                overlayView = vsg::View::create(camera,
+                                                vsg::ref_ptr<vsg::Node>{},
+                                                vsg::RECORD_LIGHTS);
                 // try to override view dependent state implementation
                 overlayView->viewDependentState = ViewDependentState::create(overlayView);
                 overlayView->addChild(overlayGroup);

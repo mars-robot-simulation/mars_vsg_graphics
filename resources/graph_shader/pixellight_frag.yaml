@@ -11,6 +11,7 @@ varyings:
   vec3:
     - {name: eyeVec}
     - {name: normalVarying}
+    - {name: viewPositionVarying}
   vec3[]:
     - {name: lightVec, arraySize: numLights}
     - {name: spotDir, arraySize: numLights}

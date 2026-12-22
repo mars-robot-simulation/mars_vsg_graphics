@@ -21,6 +21,12 @@ namespace mars
         };
         using WorldTransformUniformValue = vsg::Value<WorldTransformUniform>;
 
+        // Fixed binding of the WorldTransform uniform in the view descriptor set (set 1).
+        // Bindings 0-5 are used by vsg::ViewDependentState (lightData, viewportData,
+       // shadowMaps, shadowMapDirectSampler, shadowMapShadowSampler, shadowMapBias).
+        // Must match the "binding = 8" in the shader sources of GraphShader.cpp and Grid.cpp.
+        constexpr uint32_t WORLD_TRANSFORM_BINDING = 8;
+
         // enable wireframe mode to visualize line width of the mesh
         struct SetGlobalPipelineStates : public vsg::Visitor
         {

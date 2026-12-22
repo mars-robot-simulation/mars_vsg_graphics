@@ -7,10 +7,63 @@
 #include <configmaps/ConfigData.h>
 #include <mars_utils/misc.h>
 
+#include <type_traits>
+#include <utility>
+
 namespace mars
 {
     namespace vsg_graphics
     {
+        namespace
+        {
+            // Shadow map descriptors provided by vsg::ViewDependentState in the
+            // view descriptor set. Binding numbers as used by the VSG standard shaders.
+            // todo: make generic, e.g. derive from ViewDependentState::descriptorSetLayout
+            constexpr int VIEW_DESCRIPTOR_SET = 1;
+            constexpr int SHADOW_MAPS_BINDING = 2;
+            constexpr int SHADOW_MAP_SHADOW_SAMPLER_BINDING = 4;
+            constexpr int SHADOW_MAP_BIAS_BINDING = 5;
+
+            // The ShadowMapBias uniform (binding 5) only exists in VSG versions after
+            // commit 51e0841e (2026-11-20). Detect it via the member that was added with it.
+            template<typename T, typename = void>
+            struct HasShadowMapBias : std::false_type {};
+            template<typename T>
+            struct HasShadowMapBias<T, std::void_t<decltype(std::declval<T&>().shadowMapBiasBufferInfo)>> : std::true_type {};
+            constexpr bool vsgHasShadowMapBias = HasShadowMapBias<vsg::ViewDependentState>::value;
+
+            void addShadowMapUniforms(GraphShader &gs)
+            {
+                gs.uniforms["shadowMaps"] = ShaderUniformT{"texture2DArray", "shadowMaps", "", "",
+                                                           VIEW_DESCRIPTOR_SET, SHADOW_MAPS_BINDING};
+                gs.uniforms["shadowMapShadowSampler"] = ShaderUniformT{"sampler", "shadowMapShadowSampler", "", "",
+                                                                       VIEW_DESCRIPTOR_SET, SHADOW_MAP_SHADOW_SAMPLER_BINDING};
+                if constexpr (vsgHasShadowMapBias)
+                {
+                    // uniform block, written as type so the generator emits
+                    // "uniform ShadowMapBias { ... } shadowMapBias;"
+                    gs.uniforms["shadowMapBias"] = ShaderUniformT{
+                        "ShadowMapBias { float constantBias; float slopeBias; float normalOffset; float padding; }",
+                        "shadowMapBias", "", "", VIEW_DESCRIPTOR_SET, SHADOW_MAP_BIAS_BINDING};
+                }
+            }
+
+            // insert defines directly behind the #version line of the generated source
+            std::string addShadowDefines(std::string source)
+            {
+                if constexpr (vsgHasShadowMapBias)
+                {
+                    std::size_t versionPos = source.find("#version");
+                    std::size_t lineEnd = (versionPos == std::string::npos) ? std::string::npos : source.find('\n', versionPos);
+                    if (lineEnd != std::string::npos)
+                    {
+                        source.insert(lineEnd + 1, "#define MARS_SHADOW_MAP_BIAS\n");
+                    }
+                }
+                return source;
+            }
+        }
+
         MARSStateGroup::MARSStateGroup(configmaps::ConfigMap materialSpec) :
             Inherit()
         {
@@ -87,6 +140,7 @@ namespace mars
                         );
                     textureMapping.push_back(tm);
                     haveDiffuseMap = true;
+                    LOG_ERROR("MARSStateGroup: Added %s as diffuseMap", bgCaptureImageName.c_str());
                 }
             }
 
@@ -203,8 +257,15 @@ namespace mars
                 }
             }
 
-            material.roughnessFactor = 10.0/(double)materialSpec["shininess"];
-            if(material.roughnessFactor > 1.0) material.roughnessFactor = 1.0;
+            double shininess = materialSpec["shininess"];
+            if(shininess < 0.000001)
+            {
+                material.roughnessFactor = 0;
+            } else
+            {
+                material.roughnessFactor = 10.0/shininess;
+                if(material.roughnessFactor > 1.0) material.roughnessFactor = 1.0;
+            }
 
             material.metallicFactor = material.roughnessFactor;
 
@@ -240,6 +301,9 @@ namespace mars
             // copy varyings from vertex shader to fragment shader
             fs.varyings = vs.varyings;
 
+            // shadow map bindings of the view descriptor set (used by plight.frag)
+            addShadowMapUniforms(fs);
+
             vsg::DescriptorSetLayoutBindings descriptorBindings{
                 {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
             };
@@ -274,7 +338,8 @@ namespace mars
 
             // for testing we try to load shaders from working dir
             auto vertexShader = vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main", vs.generateVertexShaderSource());
-            auto fragmentShader = vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main", fs.generateFragmentShaderSource());
+            const std::string fragmentShaderSource = addShadowDefines(fs.generateFragmentShaderSource());
+            auto fragmentShader = vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main", fragmentShaderSource);
             if (!vertexShader || !fragmentShader)
             {
                 std::cout << "Could not create shaders." << std::endl;
@@ -288,10 +353,9 @@ namespace mars
                 FILE *f = fopen(filename.c_str(), "w");
                 fprintf(f, "%s", source.c_str());
                 fclose(f);
-                source = fs.generateFragmentShaderSource();
                 filename = "shader_sources/" + name + "_frag.c";
                 f = fopen(filename.c_str(), "w");
-                fprintf(f, "%s", source.c_str());
+                fprintf(f, "%s", fragmentShaderSource.c_str());
                 fclose(f);
             }
 
