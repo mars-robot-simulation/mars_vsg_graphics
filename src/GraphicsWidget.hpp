@@ -5,6 +5,7 @@
 //#include "gui_helper_functions.h"
 //#include "GraphicsCamera.h"
 //#include "PostDrawCallback.h"
+#include "CameraTrackball.hpp"
 
 #ifdef XRTEST
 #include "xr.hpp"
@@ -48,8 +49,9 @@ namespace mars
             GraphicsWidget *gw;
             std::vector<InteractionHandler*> interactionHandlers;
             InteractionHandler* activeHandler;
-
+            bool shiftPressed = false;
             void apply(vsg::KeyPressEvent& keyPress) override;
+            void apply(vsg::KeyReleaseEvent& keyRelease) override;
             void apply(vsg::ButtonPressEvent& buttonPressEvent) override;
             void apply(vsg::ButtonReleaseEvent& ButtonReleaseEvent) override;
             void apply(vsg::MoveEvent& moveEvent) override;
@@ -183,6 +185,10 @@ namespace mars
 
             bool pick(const double x, const double y);
 
+            // sets the rotation center of the camera manipulator to a world position;
+            // the camera keeps its position and turns towards the point (animated)
+            void setCameraPivot(const vsg::dvec3 &pivot, double duration = 0.3);
+
             vsg::ref_ptr<vsg::WindowTraits> traits;
             vsgQt::Window *window;
             QWidget *container;
@@ -197,6 +203,7 @@ namespace mars
             std::vector<vsg::ref_ptr<vsg::LineSegmentIntersector::Intersection>> intersections;
             vsg::dvec3 mouseRayStart, mouseRayEnd;
             GraphicsCamera *graphicsCamera;
+            bool pivotOnRelease = false;
             //std::vector<const vsg::Node*> pickNodePath;
             vsg::ref_ptr<EventHandler> eventHandler;
             GraphicsManager* gm;
@@ -206,7 +213,7 @@ namespace mars
             // toggles for the mouse state
             bool isMouseButtonDown, isMouseMoving;
             // last mouse position from event queue
-            int mouseX, mouseY;
+            int mouseX, mouseY, pressX, pressY;
 
         protected:
             // the widget size
@@ -270,6 +277,8 @@ namespace mars
             std::vector<const vsg::MatrixTransform*> pickedObjects;
             enum PickMode { DISABLED, STANDARD, FORCE_ADD, FORCE_REMOVE, SINGLE };
             PickMode pickmode;
+            vsg::ref_ptr<CameraTrackball> trackball;
+
             // bool brushmode;
             vsg::ref_ptr<vsg::RenderGraph> createOffscreenRendergraph(vsg::Context& context,
                                                                       const VkExtent2D& extent);

@@ -70,6 +70,7 @@ set(HEADERS
            src/GraphicsCamera.hpp
            src/ViewDependentState.hpp
            src/DrawObject.hpp
+           src/CameraTrackball.hpp
            src/shader/GraphShader.hpp
            src/shader/ShaderTypes.hpp
            src/gui_helper_functions.hpp
@@ -89,6 +90,7 @@ set(SOURCES
            src/GraphicsCamera.cpp
            src/ViewDependentState.cpp
            src/DrawObject.cpp
+           src/CameraTrackball.cpp
            src/shader/GraphShader.cpp
            src/shader/ShaderTypes.cpp
            src/gui_helper_functions.cpp

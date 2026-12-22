@@ -95,12 +95,37 @@ namespace mars
                     activeHandler = nullptr;
                 }
             }
+            // track the state independent of handled flags and focus of the trackball
+            if(keyPress.keyBase == vsg::KEY_Shift_L || keyPress.keyBase == vsg::KEY_Shift_R)
+            {
+                shiftPressed = true;
+            }
+            else
+            {
+                // any other key reports the current modifier state
+                shiftPressed = (keyPress.keyModifier & vsg::MODKEY_Shift) != 0;
+            }
+        }
+
+        void EventHandler::apply(vsg::KeyReleaseEvent& keyRelease)
+        {
+            if(keyRelease.keyBase == vsg::KEY_Shift_L || keyRelease.keyBase == vsg::KEY_Shift_R)
+            {
+                shiftPressed = false;
+            }
+            else
+            {
+                // any other key reports the current modifier state
+                shiftPressed = (keyRelease.keyModifier & vsg::MODKEY_Shift) != 0;
+            }
         }
 
         void EventHandler::apply(vsg::ButtonPressEvent& event)
         {
             gw->mouseX = event.x;
             gw->mouseY = event.y;
+            gw->pressX = event.x;
+            gw->pressY = event.y;
             bool handlerClick = false;
             bool found = false;
             if(gw->pick(event.x, event.y))
@@ -155,6 +180,7 @@ namespace mars
             {
                 activeHandler->pointerClickEvent(event.x, event.y);
             }
+            gw->pivotOnRelease = (event.button == 1) && !event.handled && !handlerClick;
         }
 
         void EventHandler::apply(vsg::ButtonReleaseEvent& event)
@@ -164,11 +190,21 @@ namespace mars
             {
                 activeHandler->pointerReleaseEvent(event.x, event.y);
             }
-            else if(gw->mouseX - event.x < 5 && gw->mouseY - event.y < 5)
+            else if(abs(gw->pressX - event.x) < 5 && abs(gw->pressY - event.y) < 5)
             {
                 // todo: apply selection
-                gw->pick(event.x, event.y);
+                if(gw->pick(event.x, event.y))
+                {
+                    if(shiftPressed && gw->pivotOnRelease && event.button == 1)
+                    {
+                        if(!gw->intersections.empty())
+                        {
+                            gw->setCameraPivot(gw->intersections.front()->worldIntersection);
+                        }
+                    }
+                }
             }
+            gw->pivotOnRelease = false;
             if(gw->gm->handleReleaseEvent())
             {
                 event.handled = true;
@@ -184,6 +220,10 @@ namespace mars
             }
             gw->mouseX = moveEvent.x;
             gw->mouseY = moveEvent.y;
+            if(abs(gw->pressX - moveEvent.x) > 5 || abs(gw->pressY - moveEvent.y) > 5)
+            {
+                gw->pivotOnRelease = false;
+            }
             //cout << "moveEvent: " << moveEvent.x << " " << moveEvent.y << endl;
         }
 
@@ -470,7 +510,7 @@ namespace mars
                 eventHandler->gw = this;
                 gm->viewer->addEventHandler(eventHandler);
 
-                auto trackball = vsg::Trackball::create(graphicsCamera->camera);
+                trackball = CameraTrackball::create(graphicsCamera->camera);
                 trackball->addWindow(*window);
                 gm->viewer->addEventHandler(trackball);
 
@@ -824,6 +864,25 @@ namespace mars
         void GraphicsWidget::clearSelectionVectors(void)
         {
             pickedObjects.clear();
+        }
+
+        void GraphicsWidget::setCameraPivot(const vsg::dvec3 &pivot, double duration)
+        {
+            if(!trackball || !graphicsCamera || !graphicsCamera->camera) return;
+            auto lookAt = graphicsCamera->camera->viewMatrix.cast<vsg::LookAt>();
+            if(!lookAt) return;
+
+            const vsg::dvec3 lookVector = pivot - lookAt->eye;
+            if(vsg::length(lookVector) < 1e-6) return;
+
+            // keep the up vector orthogonal to the new view direction
+            // (vsg::Trackball::pan() uses LookAt::up directly)
+            const vsg::dvec3 lookNormal = vsg::normalize(lookVector);
+            const vsg::dvec3 side = vsg::cross(lookNormal, lookAt->up);
+            if(vsg::length(side) < 1e-6) return; // view direction parallel to up
+            const vsg::dvec3 up = vsg::normalize(vsg::cross(vsg::normalize(side), lookNormal));
+
+            trackball->setViewpoint(vsg::LookAt::create(lookAt->eye, pivot, up), duration);
         }
 
         bool GraphicsWidget::pick(const double x, const double y)
