@@ -51,6 +51,7 @@ namespace mars
             const auto numShadowMapsRange = requirements.numShadowMapsRange;
             const auto requiredShadowMapSize = requirements.shadowMapSize;
 
+
             if ((view->features & vsg::RECORD_SHADOW_MAPS) == 0)
             {
                 // Views without RECORD_SHADOW_MAPS (background, overlay) must not get shadow maps:
@@ -107,7 +108,8 @@ namespace mars
             //GPU_INSTRUMENTATION_L1_NC(rt.instrumentation, *rt.getCommandBuffer(), "ViewDependentState", COLOR_RECORD_L1);
             CPU_INSTRUMENTATION_L1_NC(rt.instrumentation, "ViewDependentState", COLOR_RECORD_L1);
 
-            if ((view->features & RECORD_SHADOW_MAPS) == 0) return;
+            if ((view->features & (RECORD_LIGHTS | RECORD_SHADOW_MAPS)) == 0 || !lightData) return;
+            const bool recordShadowMaps = (view->features & RECORD_SHADOW_MAPS) != 0;
 
             // useful reference : https://learn.microsoft.com/en-us/windows/win32/dxtecharts/cascaded-shadow-maps
             // PCF filtering : https://github.com/SaschaWillems/Vulkan/issues/231
@@ -126,7 +128,7 @@ namespace mars
 
             bool requiresPerRenderShadowMaps = false;
             uint32_t shadowMapIndex = 0;
-            uint32_t numShadowMaps = static_cast<uint32_t>(shadowMaps.size());
+            uint32_t numShadowMaps = recordShadowMaps ? static_cast<uint32_t>(shadowMaps.size()) : 0;
             if (preRenderSwitch)
                 preRenderSwitch->setAllChildren(false);
             else
